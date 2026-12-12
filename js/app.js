@@ -7,6 +7,7 @@ import { readTags } from './id3.js';
 import { drawDeck, drawOverview } from './wave.js';
 import * as online from './online.js';
 import { Fun, SFX, PHRASES, VOICE_STYLES, phraseId } from './fun.js';
+import { libraryState, restoreTrack } from './library-state.js';
 
 {
 const $ = s => document.querySelector(s);
@@ -134,7 +135,7 @@ async function runQueue() {
   while (S.queue.length) {
     const t = S.queue.shift();
     try {
-      t.status = 'analyzing'; t.progress = 0; t.msg = 'decodificando'; renderLib();
+      t.status = 'analyzing'; t.progress = 0; t.msg = 'decodificando'; renderLib(); setStatus();
       let blob = await getBlob(t);
       if (!blob && t.source) {
         let lastDraw = 0;
@@ -150,17 +151,19 @@ async function runQueue() {
       await store.putTrack(t);
     } catch (e) {
       console.error(e); t.status = 'error'; t.msg = t.source ? `online: ${e.message}` : 'não foi possível ler este arquivo';
+      delete t.analysis; delete t.progress;
       await store.putTrack({ ...t, analysis: undefined });
     }
     renderLib(); renderTaste(); setStatus();
+    if (!engine.A?.src) renderPlan();
     if (engine.A?.src && !engine.next && !engine.trans) prepareNext();
   }
   S.busy = false; setStatus();
 }
 
 function setStatus() {
-  const n = ready().length, q = S.tracks.filter(t => t.status === 'queued' || t.status === 'analyzing').length;
-  $('#status').textContent = q ? `Analisando… ${n} pronta(s), ${q} na fila` : n ? `${n} música(s) analisada(s) e prontas para mixar` : 'Carregue suas músicas para começar';
+  const state = libraryState(S.tracks), n = state.ready.length, q = state.pending.length;
+  $('#status').textContent = q ? `Analisando… ${n} pronta(s), ${q} na fila` : n ? `${n} música(s) analisada(s) e prontas para mixar` : state.failed.length ? 'Não foi possível preparar o áudio. Veja o motivo na biblioteca.' : 'Carregue suas músicas para começar';
 }
 
 function renderLib() {
@@ -179,6 +182,7 @@ function renderLib() {
       <td class="n" data-l="Duração">${a ? fmt(a.duration) : ''}</td>
       <td data-l=""><div class="ra">
         ${a ? `<button data-act="queue" title="Tocar em seguida" aria-label="Tocar em seguida">Em seguida</button>` : ''}
+        ${t.status === 'error' ? '<button data-act="retry">Tentar novamente</button>' : ''}
         <button data-act="like" class="${liked ? 'on' : ''}" aria-label="Curtir" title="Curtir">${liked ? '♥' : '♡'}</button>
         <button data-act="del" aria-label="Remover" title="Remover">✕</button></div></td></tr>`;
   }).join('') : `<tr><td class="empty" colspan="6">Nenhuma música ainda. Adicione arquivos ou gere as faixas demo para testar.</td></tr>`;
@@ -190,6 +194,10 @@ $('#rows').addEventListener('click', async e => {
   if (b.dataset.act === 'queue') {
     S.forced = t; toast(`"${t.title}" vai tocar em seguida`);
     if (engine.A?.src) { if (engine.trans && engine.now < engine.trans.T) engine.cancelCommitted(); prepareNext(); }
+  } else if (b.dataset.act === 'retry') {
+    if (t.status !== 'error') return;
+    t.status = 'queued'; delete t.msg; delete t.analysis;
+    S.queue.push(t); await store.putTrack(t); renderLib(); setStatus(); runQueue();
   } else if (b.dataset.act === 'like') {
     if (S.taste.s.likes[id]) delete S.taste.s.likes[id]; else S.taste.like(t);
     saveTaste(); renderLib(); renderTaste(); maybeRepick();
@@ -240,7 +248,7 @@ async function onPlay() {
     renderPlay(); return;
   }
   const list = ready();
-  if (!list.length) { toast(S.tracks.length ? 'Aguarde a análise terminar' : 'Adicione músicas ou gere as faixas demo'); return; }
+  if (!list.length) { toast(libraryState(S.tracks).message); renderPlan(); return; }
   const first = (S.forced && ok(S.forced) ? S.forced : null) || S.taste.pickNext(null, list)?.t;
   S.forced = null;
   $('#playLbl').textContent = 'Carregando…';
@@ -352,6 +360,11 @@ function renderPlay() {
 
 function renderPlan() {
   const el = $('#plan'), ni = S.nextInfo;
+  const state = libraryState(S.tracks);
+  if (!engine.A?.src && state.phase === 'error') {
+    el.innerHTML = `<div class="row"><span class="nm">Não foi possível preparar o áudio</span></div><p class="note">${esc(state.message)}</p><p class="note">Use “Tentar novamente” na biblioteca ou adicione o arquivo de áudio do seu aparelho.</p>`;
+    return;
+  }
   if (!engine.A?.src) { el.innerHTML = `<div class="row"><span class="nm">Pronto para começar</span></div><p class="note">Aperte Play. No piloto automático o DJ escolhe as músicas, casa batida e tom, entra no ponto certo da frase e solta os efeitos sozinho. Você pode assumir quando quiser.</p>`; return; }
   if (!ni) { el.innerHTML = `<div class="row"><span class="nm">Sem próxima música</span></div><p class="note">Adicione mais músicas à biblioteca para o DJ continuar o set.</p>`; return; }
   const { pick, plan } = ni, t = pick.t, a = t.analysis;
@@ -724,7 +737,7 @@ $('#funEcho').onchange = e => { if (fun) fun.echo = e.target.checked; };
       : 'Modo local ativo: YouTube Music, Spotify e SoundCloud liberados. Curtir uma música do YouTube Music puxa a rádio dela como próximas candidatas.';
   }
   const [tracks, taste, settings] = await Promise.all([store.getTracks(), store.getKV('taste'), store.getKV('settings')]);
-  S.tracks = (tracks || []).map(t => (t.status === 'ok' && t.analysis?.v === 5) ? t : { ...t, status: 'queued', analysis: undefined });
+  S.tracks = (tracks || []).map(restoreTrack);
   S.taste = new Taste(taste);
   Object.assign(S.settings, settings || {});
   S.myPhrases = await store.getKV('phrases') || []; S.midi = await store.getKV('midi') || {};

@@ -8,5 +8,6 @@ __pycache__/
 public/
 node_modules/
 .pytest_cache/
+vendor/
 .vercel
 .env*

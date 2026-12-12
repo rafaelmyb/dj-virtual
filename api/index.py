@@ -1,8 +1,11 @@
 """API web do DJ Virtual, executada em Vercel Functions ou com uvicorn."""
 import asyncio
 import mimetypes
+import importlib.util
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -18,6 +21,12 @@ from starlette.concurrency import run_in_threadpool
 import dj_local as core
 
 core.OPTS.update(socket_timeout=15, retries=1, extractor_retries=1, playlistend=100)
+NODE = Path(__file__).resolve().parents[1] / 'vendor' / 'node'
+NODE_PATH = str(NODE) if NODE.is_file() else shutil.which('node')
+if NODE_PATH:
+    core.OPTS['js_runtimes'] = {'node': {'path': NODE_PATH}}
+# Evita que o yt-dlp tente gravar seu cache no diretório somente leitura do deploy.
+core.OPTS['cachedir'] = str(core.CACHE / 'extractor')
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 VOICES = [
     {'id': 'pt-BR-FranciscaNeural', 'name': 'Francisca (Brasil)'},
@@ -53,8 +62,15 @@ async def upstream_error(request, exc):
 
 @app.get('/api/health')
 def health():
+    node_version = None
+    if NODE_PATH:
+        try:
+            node_version = subprocess.check_output([NODE_PATH, '--version'], text=True, timeout=5).strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
     return {'ok': True, 'mode': 'cloud', 'ytdlp': yt_dlp.version.__version__,
-            'say': True, 'voiceProvider': 'edge-tts'}
+            'say': True, 'voiceProvider': 'edge-tts',
+            'javascript': node_version, 'ejs': importlib.util.find_spec('yt_dlp_ejs') is not None}
 
 
 @app.get('/api/search')
