@@ -307,6 +307,13 @@ export class Engine {
   async play() { if (this.ctx && this.ctx.state === 'suspended') await this.ctx.resume(); }
   async pause() { if (this.ctx && this.ctx.state === 'running') await this.ctx.suspend(); }
 
+  stopAll() {
+    if (this.trans && this.ctx) this.killExtra(this.trans, this.now);
+    this.trans = null; this.next = null; this.lastTrans = null;
+    this.decks.forEach(d => { d.unload(); d.reset(this.now); });
+    this.active = 0;
+  }
+
   playFirst(track, buffer, offset = 0) {
     const d = this.A, t = this.now + 0.08;
     this.decks.forEach(x => { x.unload(); x.reset(t); });

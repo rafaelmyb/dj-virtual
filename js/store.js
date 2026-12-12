@@ -45,3 +45,12 @@ export const putFile = (id, blob) => safe('files', 'readwrite', m => m.set(id, b
 export const getFile = id => safe('files', 'readonly', m => m.get(id), s => s.get(id));
 export const getKV = k => safe('kv', 'readonly', m => m.get(k), s => s.get(k));
 export const setKV = (k, v) => safe('kv', 'readwrite', m => m.set(k, v), s => s.put(v, k));
+
+// Arquiva apenas os registros demo. Os arquivos permanecem disponíveis para restauração.
+export async function archiveDemos(tracks) {
+  if (!tracks.length) return;
+  const archived = await getKV('archivedDemoTracks') || [];
+  const byId = new Map([...archived, ...tracks].map(t => [t.id, t]));
+  await setKV('archivedDemoTracks', [...byId.values()]);
+  for (const t of tracks) await safe('tracks', 'readwrite', m => m.delete(t.id), s => s.delete(t.id));
+}

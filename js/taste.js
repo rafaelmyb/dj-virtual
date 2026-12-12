@@ -1,6 +1,7 @@
 // Modelo de gosto: aprende com curtidas, rejeições, músicas pulsadas e ouvidas até o fim,
 // pesa quais características importam para você e escolhe a próxima música.
 import { camelotScore, tempoDiff } from './planner.js';
+import { styleKey } from './style-policy.js';
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 export const FEATURES = [
@@ -124,6 +125,7 @@ export class Taste {
     const cands = [], act = this.activeStyles(), tgt = extra.targetEnergy;
     for (const t of tracks) {
       if (!t.analysis || (curr && t.id === curr.id) || (extra.exclude || []).includes(t.id)) continue;
+      if (act.length && !act.includes(styleKey(t.style))) continue;
       const ts = this.tasteScore(t, prof);
       const why = [...ts.why];
       let mix = 0.5, flow = 0.5;

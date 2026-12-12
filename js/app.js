@@ -8,6 +8,7 @@ import { drawDeck, drawOverview } from './wave.js';
 import * as online from './online.js';
 import { Fun, SFX, PHRASES, VOICE_STYLES, phraseId } from './fun.js';
 import { libraryState, restoreTrack } from './library-state.js';
+import { belongsToStyle, selectExclusiveStyle, isDemoTrack } from './style-policy.js';
 
 {
 const $ = s => document.querySelector(s);
@@ -20,7 +21,8 @@ const S = { tracks: [], blobs: new Map(), taste: new Taste(), settings: { intens
 window.__dj = { S, engine };
 
 const ok = t => t.status === 'ok' && t.analysis;
-const ready = () => S.tracks.filter(ok);
+const selectedTracks = () => S.tracks.filter(t => belongsToStyle(t, S.settings.selectedStyle));
+const ready = () => selectedTracks().filter(ok);
 const saveTaste = () => store.setKV('taste', S.taste.toJSON());
 const saveSettings = () => store.setKV('settings', S.settings);
 
@@ -35,6 +37,7 @@ function log(msg) {
 
 // ---------- biblioteca ----------
 async function addFiles(list) {
+  if (!S.settings.selectedStyle) { toast('Selecione um estilo antes de adicionar músicas'); return; }
   const files = [...list].filter(f => /^audio\//.test(f.type) || /\.(mp3|wav|flac|ogg|oga|m4a|aac|opus|webm)$/i.test(f.name));
   if (!files.length) { toast('Nenhum arquivo de áudio encontrado'); return; }
   let added = 0;
@@ -42,11 +45,11 @@ async function addFiles(list) {
     const id = hash(`${f.name}|${f.size}|${f.lastModified}`);
     if (S.tracks.some(t => t.id === id)) continue;
     const tags = await readTags(f);
-    const t = { id, ...tags, fileName: f.name, size: f.size, added: Date.now(), status: 'queued' };
+    const t = { id, ...tags, style: S.settings.selectedStyle, fileName: f.name, size: f.size, added: Date.now(), status: 'queued' };
     S.blobs.set(id, f);
     await store.putFile(id, f);
     await store.putTrack(t);
-    S.tracks.push(t); S.queue.push(t); added++;
+    S.tracks.push(t); if (belongsToStyle(t, S.settings.selectedStyle)) S.queue.push(t); added++;
   }
   toast(added ? `${added} música(s) na fila de análise` : 'Essas músicas já estão na biblioteca');
   renderLib(); runQueue();
@@ -56,12 +59,20 @@ async function getBlob(t) { return S.blobs.get(t.id) || await store.getFile(t.id
 
 // ---------- música online ----------
 async function addOnline(list, label) {
+  if (!S.settings.selectedStyle) { toast('Selecione um estilo antes de adicionar músicas'); return 0; }
   let added = 0;
-  for (const o of list) {
-    if (S.tracks.some(t => t.id === o.id)) continue;
+  for (const item of list) {
+    const o = { ...item, style: item.style || S.settings.selectedStyle };
+    if (!belongsToStyle(o, S.settings.selectedStyle)) continue;
+    const existing = S.tracks.find(t => t.id === o.id);
+    if (existing) {
+      if (o.style) { existing.style = o.style; await store.putTrack(existing); }
+      if (existing.status === 'queued' && belongsToStyle(existing, S.settings.selectedStyle) && !S.queue.includes(existing)) S.queue.push(existing);
+      continue;
+    }
     const t = { ...o, added: Date.now(), status: 'queued' };
     await store.putTrack(t);
-    S.tracks.push(t); S.queue.push(t); added++;
+    S.tracks.push(t); if (belongsToStyle(t, S.settings.selectedStyle)) S.queue.push(t); added++;
   }
   if (label) toast(added ? `${added} música(s) de "${label}" na fila` : 'Essas músicas já estão na biblioteca');
   renderLib(); setStatus(); runQueue();
@@ -111,21 +122,11 @@ const ytSeed = t => t?.source?.type === 'local' && /youtube/.test(t.source.site 
 async function discoverMore(seed) {
   if (discovering || !S.settings.discover) return; discovering = true;
   try {
-    const sty = Object.values(S.taste.s.styles).filter(x => x.active).map(x => x.name);
-    const pool = sty.length ? sty : S.taste.topStyles(2);
-    if (pool.length && !seed) {
-      const name = pool[Math.floor(Math.random() * pool.length)];
-      const found = (await styleSearch(name, 1)).filter(t => !S.tracks.some(x => x.id === t.id)).slice(0, 4);
-      if (found.length) { await addOnline(found); log(`Descobri ${found.length} música(s) do estilo ${name}`); return; }
-    }
-    const prof = S.taste.profile(ready()), cur = engine.A?.track;
-    const liked = S.tracks.filter(t => S.taste.s.likes[t.id]);
-    const artists = [...Object.entries(S.taste.s.artists).filter(([, v]) => v > 0.2).sort((a, b) => b[1] - a[1]).map(([a]) => a), ...S.taste.refArtists()];
-    const genres = [...new Set([...liked, cur].filter(Boolean).map(t => t.genre).filter(Boolean))];
-    const bpm = prof.pos ? prof.pos[0] * 120 + 60 : cur?.analysis?.bpm;
-    const seeds = [seed, ...liked.slice(-3).reverse(), cur].map(ytSeed).filter(Boolean);
-    const pick = await online.discover({ artists, genres, bpm, seeds: [...new Set(seeds)], exclude: new Set(S.tracks.map(t => t.id)), want: 4 });
-    if (pick.length) { await addOnline(pick); log(`Descobri ${pick.length} música(s) online para o seu gosto`); }
+    const name = S.settings.selectedStyle;
+    if (!name) return;
+    const found = (await styleSearch(name, 1)).filter(t => !S.tracks.some(x => x.id === t.id)).slice(0, 4);
+    if (S.settings.selectedStyle !== name) return;
+    if (found.length) { await addOnline(found); log(`Descobri ${found.length} música(s) do estilo ${name}`); }
   } catch (e) { console.warn('descoberta', e); }
   finally { discovering = false; }
 }
@@ -134,6 +135,7 @@ async function runQueue() {
   if (S.busy) return; S.busy = true;
   while (S.queue.length) {
     const t = S.queue.shift();
+    if (!S.tracks.includes(t) || !belongsToStyle(t, S.settings.selectedStyle)) continue;
     try {
       t.status = 'analyzing'; t.progress = 0; t.msg = 'decodificando'; renderLib(); setStatus();
       let blob = await getBlob(t);
@@ -162,14 +164,14 @@ async function runQueue() {
 }
 
 function setStatus() {
-  const state = libraryState(S.tracks), n = state.ready.length, q = state.pending.length;
-  $('#status').textContent = q ? `Analisando… ${n} pronta(s), ${q} na fila` : n ? `${n} música(s) analisada(s) e prontas para mixar` : state.failed.length ? 'Não foi possível preparar o áudio. Veja o motivo na biblioteca.' : 'Carregue suas músicas para começar';
+  const state = libraryState(selectedTracks()), n = state.ready.length, q = state.pending.length;
+  $('#status').textContent = !S.settings.selectedStyle ? 'Selecione um estilo para começar' : q ? `Analisando… ${n} pronta(s), ${q} na fila` : n ? `${n} música(s) analisada(s) e prontas para mixar` : state.failed.length ? 'Não foi possível preparar o áudio. Veja o motivo na biblioteca.' : 'Carregue suas músicas para começar';
 }
 
 function renderLib() {
   const q = $('#search').value.trim().toLowerCase();
   const cur = engine.A?.track?.id, nx = S.nextInfo?.pick?.t?.id;
-  const rows = S.tracks.filter(t => !q || `${t.title} ${t.artist} ${t.style || ''} ${t.analysis?.camelot || ''} ${t.analysis?.keyName || ''}`.toLowerCase().includes(q))
+  const rows = (S.settings.selectedStyle ? selectedTracks() : S.tracks).filter(t => !q || `${t.title} ${t.artist} ${t.style || ''} ${t.analysis?.camelot || ''} ${t.analysis?.keyName || ''}`.toLowerCase().includes(q))
     .sort((a, b) => (b.id === cur) - (a.id === cur) || (b.id === nx) - (a.id === nx) || a.title.localeCompare(b.title));
   $('#rows').innerHTML = rows.length ? rows.map(t => {
     const a = t.analysis, liked = S.taste.s.likes[t.id];
@@ -181,17 +183,18 @@ function renderLib() {
       <td data-l="Energia">${a ? `<div class="bar2" title="${Math.round(a.energy * 100)}%"><i style="width:${Math.round(a.energy * 100)}%"></i></div>` : ''}</td>
       <td class="n" data-l="Duração">${a ? fmt(a.duration) : ''}</td>
       <td data-l=""><div class="ra">
-        ${a ? `<button data-act="queue" title="Tocar em seguida" aria-label="Tocar em seguida">Em seguida</button>` : ''}
+        ${a && belongsToStyle(t, S.settings.selectedStyle) ? `<button data-act="queue" title="Tocar em seguida" aria-label="Tocar em seguida">Em seguida</button>` : ''}
         ${t.status === 'error' ? '<button data-act="retry">Tentar novamente</button>' : ''}
         <button data-act="like" class="${liked ? 'on' : ''}" aria-label="Curtir" title="Curtir">${liked ? '♥' : '♡'}</button>
         <button data-act="del" aria-label="Remover" title="Remover">✕</button></div></td></tr>`;
-  }).join('') : `<tr><td class="empty" colspan="6">Nenhuma música ainda. Adicione arquivos ou gere as faixas demo para testar.</td></tr>`;
+  }).join('') : `<tr><td class="empty" colspan="6">Nenhuma música deste estilo na biblioteca. Faça a busca por estilo e adicione as faixas que quiser.</td></tr>`;
 }
 
 $('#rows').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const id = b.closest('tr').dataset.id, t = S.tracks.find(x => x.id === id); if (!t) return;
   if (b.dataset.act === 'queue') {
+    if (!belongsToStyle(t, S.settings.selectedStyle)) return;
     S.forced = t; toast(`"${t.title}" vai tocar em seguida`);
     if (engine.A?.src) { if (engine.trans && engine.now < engine.trans.T) engine.cancelCommitted(); prepareNext(); }
   } else if (b.dataset.act === 'retry') {
@@ -215,7 +218,7 @@ async function prepareNext() {
   const tok = ++prepTok, cur = engine.A?.track;
   if (!cur || engine.trans) return;
   let pick;
-  if (S.forced && S.forced.id !== cur.id && ok(S.forced)) pick = { t: S.forced, why: ['você escolheu tocar em seguida'] };
+  if (S.forced && S.forced.id !== cur.id && ok(S.forced) && belongsToStyle(S.forced, S.settings.selectedStyle)) pick = { t: S.forced, why: ['você escolheu tocar em seguida'] };
   else pick = S.taste.pickNext(cur, ready(), { exclude: S.exclude, targetEnergy: targetEnergy() });
   const recent = new Set(S.taste.s.history.slice(-10));
   if (ready().filter(t => t.id !== cur.id && !recent.has(t.id)).length < 4) discoverMore();
@@ -241,6 +244,8 @@ function targetEnergy() {
 function maybeRepick() { if (engine.A?.src && !engine.trans && !S.forced) prepareNext(); }
 
 async function onPlay() {
+  if (!S.settings.selectedStyle) { toast('Selecione um estilo antes de tocar'); return; }
+  const selection = S.settings.selectedStyle;
   await engine.init(); engine.setVolume(S.settings.volume);
   engine.intensity = S.settings.intensity; engine.returnTempo = S.settings.returnTempo; engine.keylock = S.settings.keylock !== false; applyAuto();
   if (engine.A.src) {
@@ -248,12 +253,14 @@ async function onPlay() {
     renderPlay(); return;
   }
   const list = ready();
-  if (!list.length) { toast(libraryState(S.tracks).message); renderPlan(); return; }
-  const first = (S.forced && ok(S.forced) ? S.forced : null) || S.taste.pickNext(null, list)?.t;
+  if (!list.length) { toast(selectedTracks().length ? libraryState(selectedTracks()).message : `Adicione músicas do estilo ${S.settings.selectedStyle}`); renderPlan(); return; }
+  const first = (S.forced && ok(S.forced) && belongsToStyle(S.forced, selection) ? S.forced : null) || S.taste.pickNext(null, list)?.t;
   S.forced = null;
   $('#playLbl').textContent = 'Carregando…';
   const buf = await engine.decode(await getBlob(first));
+  if (S.settings.selectedStyle !== selection) { renderPlay(); return; }
   await engine.play();
+  if (S.settings.selectedStyle !== selection) { renderPlay(); return; }
   S.setN = 0; S.startBar = 0; S.recent = [];
   engine.playFirst(first, buf, 0);
   renderPlay(); renderLib(); prepareNext();
@@ -360,7 +367,8 @@ function renderPlay() {
 
 function renderPlan() {
   const el = $('#plan'), ni = S.nextInfo;
-  const state = libraryState(S.tracks);
+  const state = libraryState(selectedTracks());
+  if (!S.settings.selectedStyle) { el.innerHTML = '<div class="row"><span class="nm">Selecione um estilo</span></div><p class="note">Escolha o estilo na busca para montar o set.</p>'; return; }
   if (!engine.A?.src && state.phase === 'error') {
     el.innerHTML = `<div class="row"><span class="nm">Não foi possível preparar o áudio</span></div><p class="note">${esc(state.message)}</p><p class="note">Use “Tentar novamente” na biblioteca ou adicione o arquivo de áudio do seu aparelho.</p>`;
     return;
@@ -487,11 +495,6 @@ $('#like').onclick = onLike;
 $('#dislike').onclick = onDislike;
 $('#files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
 $('#search').oninput = renderLib;
-$('#demo').onclick = async () => {
-  const b = $('#demo'); b.disabled = true; b.textContent = 'Gerando…';
-  try { const { makeDemos } = await import('./demo.js'); await addFiles(await makeDemos()); }
-  finally { b.disabled = false; b.textContent = 'Gerar faixas demo'; }
-};
 const drop = $('#drop');
 ['dragenter', 'dragover'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || e.target === drop) drop.classList.remove('over'); }));
@@ -637,39 +640,53 @@ const STYLE_PRESETS = ['Louvor e adoração', 'Worship', 'Pentecostal', 'Corinho
 const nrm = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 // várias buscas por estilo (e a rádio do YouTube Music no modo local), sem repetidas
 async function styleSearch(name, depth = 3, onStep = () => {}) {
-  const base = name.trim(), g = /gospel|louvor|worship|hino|adora|crist|pentecost|corinho/i.test(base) ? '' : ' gospel';
+  const base = name.trim(), g = '';
   const all = [`${base}${g}`, `${base}${g} mais tocadas`, `${base}${g} ao vivo`, `melhores ${base}${g}`, `${base}${g} playlist`, `${base}${g} lançamentos`];
   const qs = depth >= 3 ? all.slice(0, online.isLocal() ? 5 : 3) : [all[Math.floor(Math.random() * all.length)]];
   const out = [], seen = new Set();
   const add = list => { for (const t of list || []) { const k = nrm(t.title) + '|' + nrm(t.artist); if (!t.id || seen.has(t.id) || seen.has(k)) continue; seen.add(t.id); seen.add(k); out.push({ ...t, style: base }); } };
   for (let i = 0; i < qs.length; i++) { onStep(i, qs.length, qs[i]); try { add(await online.searchAny(qs[i], 12)); } catch (e) { console.warn(e); } }
-  if (depth >= 3 && online.isLocal()) { const vid = out.map(ytSeed).find(Boolean); if (vid) { onStep(qs.length, qs.length + 1, 'rádio do YouTube Music'); try { add(await online.radio(vid, 20)); } catch (e) { console.warn(e); } } }
   return out;
+}
+let styleRequest = 0;
+function chooseStyle(name) {
+  if (S.settings.selectedStyle !== name) {
+    ++prepTok; engine.stopAll(); S.nextInfo = null; S.forced = null; S.exclude = [];
+    S.queue = S.queue.filter(t => belongsToStyle(t, name));
+    S.styleRes = null; $('#styleOut').innerHTML = '';
+  }
+  S.settings.selectedStyle = name;
+  selectExclusiveStyle(S.taste, name);
+  saveSettings(); saveTaste();
+  for (const t of selectedTracks()) if (t.status === 'queued' && !S.queue.includes(t)) S.queue.push(t);
+  renderStyles(); renderLib(); renderPlan(); renderPlay(); setStatus(); runQueue();
 }
 async function runStyle(name) {
   name = (name || '').trim(); if (!name) return;
+  const request = ++styleRequest; chooseStyle(name);
   const b = $('#styleGo'), out = $('#styleOut'); b.disabled = true;
   try {
-    const res = await styleSearch(name, 3, (i, n, q) => { out.innerHTML = `<p class="note">Busca ${i + 1} de ${n}: ${esc(q)}</p>`; });
+    const res = await styleSearch(name, 3, (i, n, q) => { if (request === styleRequest) out.innerHTML = `<p class="note">Busca ${i + 1} de ${n}: ${esc(q)}</p>`; });
+    if (request !== styleRequest || S.settings.selectedStyle !== name) return;
     const st = S.taste.style(name); st.n++; st.last = Date.now(); st.active = true; saveTaste(); renderStyles();
     S.styleRes = res;
-    out.innerHTML = res.length ? `<div class="lh"><b>${res.length} música(s) de ${esc(name)}</b><button class="btn" data-all>Adicionar todas</button></div><ul class="res">${res.map((t, i) => `<li><span><b>${esc(t.title)}</b> <span class="ta">${esc(t.artist)}</span></span><button class="btn ghost" data-i="${i}"${S.tracks.some(x => x.id === t.id) ? ' disabled>Na biblioteca' : '>Adicionar'}</button></li>`).join('')}</ul>`
+    out.innerHTML = res.length ? `<div class="lh"><b>${res.length} música(s) de ${esc(name)}</b><button class="btn" data-all>Adicionar todas</button></div><ul class="res">${res.map((t, i) => `<li><span><b>${esc(t.title)}</b> <span class="ta">${esc(t.artist)}</span></span><button class="btn ghost" data-i="${i}"${S.tracks.some(x => x.id === t.id && belongsToStyle(x, name)) ? ' disabled>Na biblioteca' : '>Adicionar'}</button></li>`).join('')}</ul>`
       : `<p class="note">Nada encontrado para "${esc(name)}".${online.isLocal() ? '' : ' Fora do modo local a busca usa só o catálogo aberto do Audius, que tem pouco gospel. Rode o programa no Mac para buscar no YouTube Music.'}</p>`;
     maybeRepick();
-  } finally { b.disabled = false; }
+  } finally { if (request === styleRequest) b.disabled = false; }
 }
 function renderStyles() {
-  $('#stylePresets').innerHTML = STYLE_PRESETS.map(s => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join('');
+  $('#stylePresets').innerHTML = STYLE_PRESETS.map(s => `<button class="chip ${S.settings.selectedStyle === s ? 'on' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('');
   const saved = Object.values(S.taste.s.styles).sort((a, b) => b.last - a.last);
-  $('#styleSaved').innerHTML = saved.length ? `<span class="pl" style="width:auto;align-self:center">Gravados:</span>` + saved.map(s => `<button class="chip ${s.active ? 'on' : ''}" data-t="${esc(s.name)}" title="Clique liga/desliga no piloto automático · Shift+clique apaga">${esc(s.name)}${s.score > 0.4 ? ' ♥' : ''}</button>`).join('') : '';
+  $('#styleSaved').innerHTML = saved.length ? `<span class="pl" style="width:auto;align-self:center">Estilo único:</span>` + saved.map(s => `<button class="chip ${s.active ? 'on' : ''}" data-t="${esc(s.name)}" title="Selecionar somente este estilo · Shift+clique apaga">${esc(s.name)}${s.score > 0.4 ? ' ♥' : ''}</button>`).join('') : '';
 }
 $('#styleGo').onclick = () => runStyle($('#styleQ').value);
 $('#styleQ').onkeydown = e => { if (e.key === 'Enter') runStyle($('#styleQ').value); };
 $('#stylePresets').onclick = e => { const b = e.target.closest('button'); if (b) { $('#styleQ').value = b.dataset.s; runStyle(b.dataset.s); } };
 $('#styleSaved').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const st = S.taste.style(b.dataset.t);
-  if (e.shiftKey) delete S.taste.s.styles[nrm(b.dataset.t)]; else st.active = !st.active;
-  saveTaste(); renderStyles(); maybeRepick();
+  if (e.shiftKey) { delete S.taste.s.styles[nrm(b.dataset.t)]; if (S.settings.selectedStyle === b.dataset.t) chooseStyle(''); saveTaste(); renderStyles(); }
+  else { $('#styleQ').value = b.dataset.t; runStyle(b.dataset.t); }
 };
 $('#styleOut').onclick = e => {
   const b = e.target.closest('button'); if (!b || !S.styleRes) return;
@@ -734,17 +751,21 @@ $('#funEcho').onchange = e => { if (fun) fun.echo = e.target.checked; };
     $('#impUrl').placeholder = 'https://music.youtube.com/playlist?list=…  ou  nome da música';
     $('#modeNote').textContent = backend.mode === 'cloud'
       ? 'Serviços online ativos. Importe links, busque músicas e gere falas em português. Alguns serviços podem restringir o acesso ao áudio.'
-      : 'Modo local ativo: YouTube Music, Spotify e SoundCloud liberados. Curtir uma música do YouTube Music puxa a rádio dela como próximas candidatas.';
+      : 'Modo local ativo. A descoberta procura músicas somente do estilo selecionado.';
   }
   const [tracks, taste, settings] = await Promise.all([store.getTracks(), store.getKV('taste'), store.getKV('settings')]);
-  S.tracks = (tracks || []).map(restoreTrack);
+  await store.archiveDemos((tracks || []).filter(isDemoTrack));
+  S.tracks = (tracks || []).filter(t => !isDemoTrack(t)).map(restoreTrack);
   S.taste = new Taste(taste);
   Object.assign(S.settings, settings || {});
+  S.settings.selectedStyle ??= Object.values(S.taste.s.styles).filter(s => s.active).sort((a, b) => b.last - a.last)[0]?.name || '';
+  selectExclusiveStyle(S.taste, S.settings.selectedStyle); saveSettings(); saveTaste();
+  $('#styleQ').value = S.settings.selectedStyle;
   S.myPhrases = await store.getKV('phrases') || []; S.midi = await store.getKV('midi') || {};
   $('#arc').checked = S.settings.arc; $('#party').checked = !!S.settings.party; $('#keylock').checked = S.settings.keylock !== false; $('#funAuto').value = String(S.settings.autoVoice | 0); $('#funDuck').value = S.settings.duck; $('#funDuckV').textContent = S.settings.duck + '%'; applyAuto(); renderStyles(); renderFun();
   $('#vol').value = S.settings.volume; $('#retTempo').checked = S.settings.returnTempo; $('#disc').checked = S.settings.discover; $('#refs').value = S.taste.s.refs || '';
   renderSeg(); renderLib(); renderTaste(); renderPlan(); setStatus();
-  S.queue.push(...S.tracks.filter(t => t.status === 'queued'));
+  S.queue.push(...selectedTracks().filter(t => t.status === 'queued'));
   runQueue();
   requestAnimationFrame(frame);
 })();
