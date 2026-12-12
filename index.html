@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DJ Virtual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="currentColor"/><path d="M16 2a14 14 0 0 1 14 14" fill="none" stroke="var(--deckA)" stroke-width="2.5"/></svg>DJ Virtual</div>
+  <p class="status" id="status">Carregue suas músicas para começar</p>
+  <div class="tools">
+    <button class="tg on" id="auto" aria-pressed="true" title="Piloto automático: o DJ mixa sozinho">Piloto automático</button>
+    <button class="tg" id="rec" aria-pressed="false" title="Gravar o set"><i class="dot"></i><span id="recLbl">Gravar</span></button>
+    <button class="tg" id="mic" aria-pressed="false" title="Microfone com música abaixando sozinha">Microfone</button>
+    <button class="tg" id="midi" aria-pressed="false" title="Mapear controladora MIDI">MIDI</button>
+    <button class="tg" id="funBtn" aria-pressed="false" title="Botões de vinhetas e frases">Diversão</button>
+  </div>
+  <div class="vu" title="Nível master"><i id="vuM"></i></div>
+  <label class="vol"><span>Volume</span><input id="vol" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Volume" data-midi="vol"></label>
+</header>
+
+<main>
+  <section class="waves" aria-label="Formas de onda">
+    <div class="wrow"><span class="tag a">A</span><canvas class="wave" id="wave0"></canvas></div>
+    <div class="wrow"><span class="tag b">B</span><canvas class="wave" id="wave1"></canvas></div>
+  </section>
+
+  <section class="console" aria-label="Cabine">
+    <div class="dk" id="deck0">
+      <div class="dh"><div class="tt"><b class="title">Deck A</b><span class="artist"></span></div><span class="air">no ar</span></div>
+      <div class="nums"><div><b class="bpm">—</b><small>BPM</small></div><div><b class="key">—</b><small>tom</small></div><div><b class="time">—</b><small>resta</small></div><div><b class="grid">—</b><small>grade</small></div></div>
+      <canvas class="ovw" id="ovw0" title="Clique para saltar"></canvas>
+      <div class="pads" data-deck="0"><span class="pl">Cues</span><button data-cue="0">1</button><button data-cue="1">2</button><button data-cue="2">3</button><button data-cue="3">4</button></div>
+      <div class="pads" data-deck="0"><span class="pl">Loop</span><button data-loop="0.5">½</button><button data-loop="1">1</button><button data-loop="2">2</button><button data-loop="4">4</button><button data-loop="8">8</button></div>
+      <label class="sl"><span>Tempo <b class="tv">0%</b></span><input type="range" class="tempo" data-deck="0" min="-8" max="8" step="0.1" value="0" data-midi="tempo0"></label>
+    </div>
+
+    <div class="mixer">
+      <div class="mx"><input type="range" data-eq="high" data-deck="0" min="-26" max="6" step="0.5" value="0" data-midi="hi0" aria-label="Agudos A"><span>Agudo</span><input type="range" data-eq="high" data-deck="1" min="-26" max="6" step="0.5" value="0" data-midi="hi1" aria-label="Agudos B"></div>
+      <div class="mx"><input type="range" data-eq="mid" data-deck="0" min="-26" max="6" step="0.5" value="0" data-midi="mid0" aria-label="Médios A"><span>Médio</span><input type="range" data-eq="mid" data-deck="1" min="-26" max="6" step="0.5" value="0" data-midi="mid1" aria-label="Médios B"></div>
+      <div class="mx"><input type="range" data-eq="low" data-deck="0" min="-26" max="6" step="0.5" value="0" data-midi="low0" aria-label="Graves A"><span>Grave</span><input type="range" data-eq="low" data-deck="1" min="-26" max="6" step="0.5" value="0" data-midi="low1" aria-label="Graves B"></div>
+      <div class="mx"><input type="range" data-filter data-deck="0" min="-1" max="1" step="0.01" value="0" data-midi="flt0" aria-label="Filtro A"><span>Filtro</span><input type="range" data-filter data-deck="1" min="-1" max="1" step="0.01" value="0" data-midi="flt1" aria-label="Filtro B"></div>
+      <div class="mx"><input type="range" data-chvol data-deck="0" min="0" max="1" step="0.01" value="1" data-midi="ch0" aria-label="Volume A"><span>Canal</span><input type="range" data-chvol data-deck="1" min="0" max="1" step="0.01" value="1" data-midi="ch1" aria-label="Volume B"></div>
+      <div class="mx vus"><div class="vu"><i id="vu0"></i></div><span>Nível</span><div class="vu"><i id="vu1"></i></div></div>
+      <label class="sl xf"><span>Crossfader <small id="xfNote">(livre no modo manual)</small></span><input type="range" id="xf" min="-1" max="1" step="0.01" value="0" data-midi="xf" disabled></label>
+      <p class="hint">Dois cliques num controle voltam ao centro.</p>
+    </div>
+
+    <div class="dk" id="deck1">
+      <div class="dh"><div class="tt"><b class="title">Deck B</b><span class="artist"></span></div><span class="air">no ar</span></div>
+      <div class="nums"><div><b class="bpm">—</b><small>BPM</small></div><div><b class="key">—</b><small>tom</small></div><div><b class="time">—</b><small>resta</small></div><div><b class="grid">—</b><small>grade</small></div></div>
+      <canvas class="ovw" id="ovw1" title="Clique para saltar"></canvas>
+      <div class="pads" data-deck="1"><span class="pl">Cues</span><button data-cue="0">1</button><button data-cue="1">2</button><button data-cue="2">3</button><button data-cue="3">4</button></div>
+      <div class="pads" data-deck="1"><span class="pl">Loop</span><button data-loop="0.5">½</button><button data-loop="1">1</button><button data-loop="2">2</button><button data-loop="4">4</button><button data-loop="8">8</button></div>
+      <label class="sl"><span>Tempo <b class="tv">0%</b></span><input type="range" class="tempo" data-deck="1" min="-8" max="8" step="0.1" value="0" data-midi="tempo1"></label>
+    </div>
+  </section>
+
+  <section class="strip">
+    <div class="controls">
+      <button id="play" class="big" aria-label="Tocar" data-midi="play"><svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4l13 8-13 8z"/></svg><span id="playLbl">Play</span></button>
+      <button id="next" class="big alt" aria-label="Próxima música" data-midi="next"><svg viewBox="0 0 24 24"><path d="M4 4l10 8-10 8zM15 4h4v16h-4z"/></svg><span>Próxima</span></button>
+      <button id="like" class="round" aria-label="Curtir esta música" title="Curtir (L)" data-midi="like"><svg viewBox="0 0 24 24"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/></svg></button>
+      <button id="dislike" class="round" aria-label="Não curti, pular" title="Não curti (pula)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="fxrow">
+      <div class="grp"><span class="pl">Efeitos</span>
+        <button class="fx" data-fx="echo" data-midi="fxEcho">Eco</button>
+        <select id="echoDiv" aria-label="Tempo do eco"><option value="0.25">¼</option><option value="0.5">½</option><option value="0.75" selected>¾</option><option value="1">1</option></select>
+        <button class="fx" data-fx="reverb" data-midi="fxRev">Reverb</button>
+        <button class="fx" data-fx="flanger" data-midi="fxFl">Flanger</button>
+        <button class="fx" data-fx="gate" data-midi="fxGate">Gate</button>
+        <button class="fx one" id="riser" data-midi="fxRiser">Subida</button>
+      </div>
+      <div class="grp"><span class="pl">Mixar agora com</span>
+        <button class="fx one" data-mix="blend">Blend</button><button class="fx one" data-mix="filter">Filtro</button><button class="fx one" data-mix="echo">Echo out</button>
+        <button class="fx one" data-mix="wash">Reverb</button><button class="fx one" data-mix="brake">Freio</button><button class="fx one" data-mix="cut">Corte</button><button class="fx one" data-mix="fade">Fade</button>
+        <button class="fx one" data-mix="roll">Loop roll</button><button class="fx one" data-mix="gate">Picote</button><button class="fx one" data-mix="drop">Pausa</button><button class="fx one" data-mix="riser">Subida</button><button class="fx one" data-mix="spin">Backspin</button><button class="fx one" data-mix="stab">Chamada</button>
+      </div>
+    </div>
+    <div class="plan" id="plan" aria-live="polite"></div>
+    <ol class="log" id="log" aria-label="Atividade do DJ"></ol>
+  </section>
+
+  <section class="cols">
+    <div class="lib">
+      <div class="card">
+        <h2>Busca por estilos</h2>
+        <p class="note">Peça um estilo. O DJ faz uma busca aprofundada, grava o estilo e aprende quais você mais curte. Estilos ligados guiam o piloto automático.</p>
+        <div class="irow"><input id="styleQ" class="search" type="text" placeholder="ex.: louvor pentecostal animado, forró gospel, worship"><button class="btn" id="styleGo">Buscar</button></div>
+        <div class="chips" id="stylePresets"></div>
+        <div class="chips" id="styleSaved"></div>
+        <div id="styleOut" aria-live="polite"></div>
+      </div>
+
+      <div class="lh">
+        <h2>Biblioteca</h2>
+        <div class="acts">
+          <label class="btn"><input id="files" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple hidden>Adicionar músicas</label>
+          <button class="btn ghost" id="demo">Gerar faixas demo</button>
+        </div>
+      </div>
+      <div class="imp">
+        <label class="lbl" id="impLbl" for="impUrl">Importar online: link de playlist (Audius, Deezer, M3U, PLS, XSPF), link de MP3 ou busca no Audius</label>
+        <div class="irow"><input id="impUrl" class="search" type="text" inputmode="url" placeholder="https://audius.co/…/playlist/…  ou  deep house"><button class="btn" id="impGo">Importar</button></div>
+        <details><summary>Colar lista de músicas (Spotify, YouTube Music, Apple Music…)</summary>
+          <p class="note">Cole a lista ("Artista - Música", uma por linha) ou o conteúdo de um .m3u: o DJ encontra as versões disponíveis online e usa todas como referência de gosto.</p>
+          <textarea id="impList" rows="5" placeholder="Anyma - Eternity&#10;Fisher - Losing It&#10;Vintage Culture - Free"></textarea>
+          <button class="btn" id="impListGo" style="margin-top:8px">Encontrar online</button>
+        </details>
+        <p class="note" id="modeNote">Para importar direto do YouTube Music, Spotify e SoundCloud, rode o modo local: <code>python dj_local.py</code>.</p>
+        <div id="impOut" aria-live="polite"></div>
+      </div>
+      <div class="drop" id="drop">Ou arraste arquivos de áudio do seu aparelho. Cada música é analisada uma vez: BPM, grade de batidas, compasso, tom, intro, drops, breakdowns e outro.</div>
+      <input id="search" class="search" type="search" placeholder="Buscar por título, artista, estilo ou tom (ex.: 8A)" aria-label="Buscar na biblioteca">
+      <table class="stack" id="tbl">
+        <thead><tr><th>Música</th><th>BPM</th><th>Tom</th><th>Energia</th><th>Duração</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+
+    <aside class="side">
+      <div class="card">
+        <h2>Seu gosto</h2>
+        <div id="taste"></div>
+      </div>
+      <div class="card">
+        <h2>Referências do YouTube Music</h2>
+        <div id="ytm"></div>
+        <label class="lbl" for="refs">Músicas ou artistas que você curte (um por linha, "Artista - Música")</label>
+        <textarea id="refs" rows="4" placeholder="Anyma - Eternity&#10;Fred again..&#10;Vintage Culture"></textarea>
+        <button class="btn ghost" id="refsFind" style="margin-top:8px">Encontrar essas músicas online</button>
+      </div>
+      <div class="card">
+        <h2>Ajustes do piloto automático</h2>
+        <span class="lbl">Efeitos automáticos</span>
+        <div class="seg" id="segInt" role="radiogroup" aria-label="Intensidade dos efeitos">
+          <button data-int="0" role="radio">Só transições</button><button data-int="1" role="radio">Sutil</button><button data-int="2" role="radio">Festa</button>
+        </div>
+        <span class="lbl">Quanto tocar de cada música</span>
+        <div class="seg" id="segLen" role="radiogroup" aria-label="Tempo por música">
+          <button data-len="0" role="radio">Inteira</button><button data-len="180" role="radio">~3 min</button><button data-len="120" role="radio">~2 min</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="party" checked> <b>Modo festa:</b> toda música entra no ponto mais forte (refrão) e sai antes de a energia cair</label>
+        <label class="chk"><input type="checkbox" id="arc" checked> Conduzir a energia do set em ondas (sobe, segura o pico, respira)</label>
+        <label class="chk"><input type="checkbox" id="disc" checked> Descobrir músicas online quando as opções acabarem</label>
+        <label class="chk"><input type="checkbox" id="keylock" checked> <b>Trava de tom:</b> ao casar o BPM, a música muda de velocidade mas não de tom</label>
+        <label class="chk"><input type="checkbox" id="retTempo" checked> Voltar ao BPM original de cada música depois da mixagem</label>
+        <p class="note">Atalhos: espaço = play/pausa · N = próxima · L = curtir · 1 a 9 = vinhetas (com Diversão aberta)</p>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<aside class="fun" id="fun" aria-label="Modo Diversão" hidden>
+  <div class="fh"><h2>Diversão</h2><button class="tg" id="funClose" aria-label="Fechar">Fechar</button></div>
+  <div class="fopts">
+    <select id="funVoice" aria-label="Voz"></select>
+    <select id="funStyle" aria-label="Jeito da voz"></select>
+    <label class="chk"><input type="checkbox" id="funEcho" checked> Eco de locutor</label>
+    <label class="chk" style="flex-basis:100%">Locutor nas viradas <select id="funAuto" aria-label="Locutor automático nas viradas"><option value="0">Nunca</option><option value="1">Às vezes</option><option value="2">Sempre</option></select></label>
+    <label class="chk" style="flex-basis:100%">Música durante a fala <input type="range" id="funDuck" style="width:110px;flex:none" min="0" max="60" step="2" value="14" aria-label="Volume da música durante a fala"> <span id="funDuckV">14%</span></label>
+  </div>
+  <span class="pl">Barulhos</span>
+  <div class="fgrid" id="funSfx"></div>
+  <span class="pl">Frases</span>
+  <div class="ftabs" id="funTabs"></div>
+  <div class="flist" id="funPhr"></div>
+  <div class="irow"><input id="funNew" class="search" type="text" placeholder="Escreva sua frase" maxlength="160"><button class="btn" id="funAdd">Salvar</button></div>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

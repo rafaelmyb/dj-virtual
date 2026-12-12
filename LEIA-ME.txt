@@ -1,0 +1,18 @@
+DJ VIRTUAL - como abrir neste Mac
+
+1. Descompacte o arquivo (dois cliques no .zip). Aparece a pasta "DJ-Virtual".
+2. Abra a pasta e clique com o BOTAO DIREITO em "Abrir DJ Virtual.command" > Abrir > Abrir.
+   (Na primeira vez o Mac pode avisar que nao conhece o arquivo. Isso e normal.)
+3. Abre uma janela preta (Terminal) e, logo depois, o DJ no navegador.
+   Deixe a janela preta aberta enquanto usa. Para desligar, feche essa janela.
+
+SE O MAC BLOQUEAR O ARQUIVO
+Abra o app Terminal, cole a linha abaixo e aperte Enter
+(troque Downloads pelo lugar onde a pasta esta, se for outro):
+
+   sh ~/Downloads/DJ-Virtual/"Abrir DJ Virtual.command"
+
+OBSERVACOES
+- As musicas e os gostos ficam guardados em cada Mac; nao vao junto neste arquivo.
+- Para buscar musicas online o Mac precisa de internet.
+- Use o Chrome ou o Safari atualizados.

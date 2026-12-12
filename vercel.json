@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "node scripts/build.mjs",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.py": { "maxDuration": 300, "includeFiles": "dj_local.py" }
+  },
+  "rewrites": [{ "source": "/api/:path*", "destination": "/api/index" }]
+}

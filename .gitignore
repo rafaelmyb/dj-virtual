@@ -1,0 +1,10 @@
+.DS_Store
+.vercel/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+public/
+node_modules/
+.pytest_cache/
