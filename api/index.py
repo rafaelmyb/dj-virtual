@@ -19,6 +19,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 import dj_local as core
+from api.youtube_session import prepare_cookie_file
 
 core.OPTS.update(socket_timeout=15, retries=1, extractor_retries=1, playlistend=100)
 NODE = Path(__file__).resolve().parents[1] / 'vendor' / 'node'
@@ -27,6 +28,9 @@ if NODE_PATH:
     core.OPTS['js_runtimes'] = {'node': {'path': NODE_PATH}}
 # Evita que o yt-dlp tente gravar seu cache no diretório somente leitura do deploy.
 core.OPTS['cachedir'] = str(core.CACHE / 'extractor')
+YOUTUBE_SESSION = prepare_cookie_file(os.environ.get('YOUTUBE_COOKIES_B64'))
+if YOUTUBE_SESSION:
+    core.OPTS['cookiefile'] = str(YOUTUBE_SESSION)
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 VOICES = [
     {'id': 'pt-BR-FranciscaNeural', 'name': 'Francisca (Brasil)'},
@@ -70,7 +74,8 @@ def health():
             pass
     return {'ok': True, 'mode': 'cloud', 'ytdlp': yt_dlp.version.__version__,
             'say': True, 'voiceProvider': 'edge-tts',
-            'javascript': node_version, 'ejs': importlib.util.find_spec('yt_dlp_ejs') is not None}
+            'javascript': node_version, 'ejs': importlib.util.find_spec('yt_dlp_ejs') is not None,
+            'youtubeSessionConfigured': YOUTUBE_SESSION is not None}
 
 
 @app.get('/api/search')

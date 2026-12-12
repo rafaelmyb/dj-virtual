@@ -23,7 +23,25 @@ das faixas; o aplicativo procura essas faixas em outra fonte, como no modo local
 Não há garantia de reprodução de qualquer link ou de funcionamento irrestrito
 do YouTube. As vozes online são fornecidas por um serviço externo, não pelo macOS.
 
-## Desenvolvimento
+## Uso privado pelo celular
+
+Proteja **todos os deployments**, incluindo o domínio de produção, com Vercel
+Authentication. No celular, abra o endereço do site e entre na conta Vercel
+que possui acesso ao projeto. O Mac não precisa ficar ligado.
+
+O servidor aceita uma sessão opcional do YouTube em `YOUTUBE_COOKIES_B64`,
+variável de ambiente **sensitive** da Vercel. O conteúdo deve ser um arquivo de
+cookies Netscape, exportado somente para `youtube.com`, codificado em base64.
+Base64 não é criptografia: a proteção vem do armazenamento de segredos da Vercel.
+Nunca coloque cookies no GitHub, no frontend, em URLs ou em mensagens de log.
+Depois de configurar a variável, faça um novo deployment.
+
+A aplicação materializa o segredo somente em um arquivo temporário com
+permissão 0600, usado pelo yt-dlp. `/api/health` informa apenas se há uma sessão
+configurada, nunca seu conteúdo. Cookies podem expirar e o YouTube ainda pode
+rejeitar a origem da solicitação; a autenticação precisa ser validada em produção.
+
+## Desenvolvimento local
 
 ```sh
 python3 -m venv .venv
